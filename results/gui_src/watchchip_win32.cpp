@@ -38,19 +38,33 @@ static const int GAP_STEPS   = 2;    // Nhả 2 bước = 94 ms giữa hai lần
 static const UINT_PTR TIMER_ID = 101;
 
 // Bốn chủ đề màu LED khớp V_COLOR (0..3) trong firmware/time_mode.s
-static const COLORREF LED_LIT_COLS[4] = {
+// Bộ màu tối (Dark Theme)
+static const COLORREF LED_LIT_DARK[4] = {
     RGB(255,  58,  48),   // 0: Đỏ
     RGB( 38, 238, 112),   // 1: Xanh lá
     RGB( 45, 224, 255),   // 2: Xanh lam (Cyan)
     RGB(255, 204,  40),   // 3: Vàng hổ phách
 };
-static const COLORREF LED_DIM_COLS[4] = {
+static const COLORREF LED_DIM_DARK[4] = {
     RGB( 44,  18,  20),
     RGB( 16,  42,  26),
     RGB( 16,  38,  46),
     RGB( 46,  38,  16),
 };
-static const char* LED_NAMES[4] = {"RED", "GREEN", "CYAN", "AMBER"};
+// Bộ màu sáng (Light Theme mặc định — độ tương phản cao cho tài liệu & màn hình sáng)
+static const COLORREF LED_LIT_LIGHT[4] = {
+    RGB(210,  24,  34),   // 0: Đỏ đậm
+    RGB( 14, 146,  66),   // 1: Xanh lá đậm
+    RGB( 16, 102, 208),   // 2: Xanh lam đậm
+    RGB(198, 118,   0),   // 3: Hổ phách đậm
+};
+static const COLORREF LED_DIM_LIGHT[4] = {
+    RGB(234, 238, 245),
+    RGB(234, 238, 245),
+    RGB(234, 238, 245),
+    RGB(234, 238, 245),
+};
+static const char* LED_NAMES[4] = {"RED", "GREEN", "BLUE", "AMBER"};
 
 // Vị trí 4 nút bấm tròn ở đáy cửa sổ (bit0=M, bit1=A, bit2=B, bit3=C)
 struct RoundButton {
@@ -66,14 +80,15 @@ static const RoundButton BUTTONS[4] = {
 };
 
 struct FrameState {
-    int      t_ms     = 0;
-    uint8_t  segs[8]  = {0};
-    int      color    = 0;
-    int      mode     = 0;
-    bool     is_chess = false;
-    bool     beep     = false;
-    uint8_t  btn_down = 0;      // Bitmask nút đang ấn (hiển thị hiệu ứng lún nút)
-    double   speed    = 1.0;
+    int      t_ms        = 0;
+    uint8_t  segs[8]     = {0};
+    int      color       = 0;
+    int      mode        = 0;
+    bool     is_chess    = false;
+    bool     beep        = false;
+    bool     light_theme = true;   // Mặc định Light Theme (phím T đổi sang Dark)
+    uint8_t  btn_down    = 0;      // Bitmask nút đang ấn (hiển thị hiệu ứng lún nút)
+    double   speed       = 1.0;
 };
 
 // ----------------------------------------------------------------------------
@@ -493,42 +508,77 @@ static void draw_digit(HDC dc, int x, int y, int w, int h, uint8_t pat, SepStyle
 }
 
 static void render_watch(HDC dc, int w, int h, const FrameState& st) {
-    // 1. Nền vỏ đồng hồ màu tối
+    const bool lt = st.light_theme;
+    const COLORREF c_casing   = lt ? RGB(242, 245, 249) : RGB(22, 26, 35);
+    const COLORREF c_hdr_txt  = lt ? RGB( 26,  46,  76) : RGB(145, 195, 235);
+    const COLORREF c_scr_fill = lt ? RGB(255, 255, 255) : RGB(10, 13, 18);
+    const COLORREF c_scr_edge = lt ? RGB(190, 202, 218) : RGB(52, 62, 78);
+    const COLORREF c_div_v    = lt ? RGB(178, 190, 208) : RGB(58, 70, 88);
+    const COLORREF c_tag_txt  = lt ? RGB( 64,  86, 118) : RGB(150, 175, 205);
+    const COLORREF c_div_h    = lt ? RGB(194, 206, 222) : RGB(64, 74, 92);
+    const COLORREF c_btn_up   = lt ? RGB(228, 234, 243) : RGB(36, 42, 54);
+    const COLORREF c_btn_dn   = lt ? RGB(200, 214, 234) : RGB(52, 62, 82);
+    const COLORREF c_btn_rim  = lt ? RGB(142, 156, 178) : RGB(90, 102, 124);
+    const COLORREF c_key_up   = lt ? RGB( 22,  34,  52) : RGB(225, 232, 244);
+    const COLORREF c_key_dn   = lt ? RGB( 10,  18,  30) : RGB(255, 255, 255);
+    const COLORREF c_sub_txt  = lt ? RGB( 82,  96, 118) : RGB(140, 152, 174);
+    const COLORREF c_pill_bg  = lt ? RGB(224, 232, 244) : RGB(36, 44, 58);
+    const COLORREF c_pill_rim = lt ? RGB(145, 162, 188) : RGB(84, 98, 122);
+    const COLORREF c_pill_txt = lt ? RGB( 26,  46,  76) : RGB(200, 216, 238);
+
+    // 1. Nền vỏ đồng hồ (Light mặc định / Dark khi nhấn T)
     RECT full{0, 0, w, h};
-    HBRUSH casing = CreateSolidBrush(RGB(22, 26, 35));
+    HBRUSH casing = CreateSolidBrush(c_casing);
     FillRect(dc, &full, casing);
     DeleteObject(casing);
 
-    // 2. Thanh tiêu đề trạng thái phía trên màn LED
+    // 2. Thanh tiêu đề trạng thái phía trên màn LED + nút chuyển nhanh Theme [T]
     SetBkMode(dc, TRANSPARENT);
     HFONT f_top = CreateFontA(15, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
                               DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
                               CLEARTYPE_QUALITY, FIXED_PITCH | FF_MODERN, "Consolas");
     HGDIOBJ old_f = SelectObject(dc, f_top);
-    SetTextColor(dc, RGB(145, 195, 235));
+    SetTextColor(dc, c_hdr_txt);
     char hdr[160];
     std::snprintf(hdr, sizeof(hdr),
-                  "WatchChip MIPS32 SoC  |  LIVE VERILOG (source + firmware)  |  t=%6.2fs  x%.0f  LED:%s",
+                  "WatchChip MIPS32 SoC | LIVE VERILOG | t=%6.2fs x%.0f LED:%s",
                   st.t_ms / 1000.0, st.speed, LED_NAMES[st.color & 3]);
-    TextOutA(dc, 26, 12, hdr, static_cast<int>(std::strlen(hdr)));
+    TextOutA(dc, 24, 12, hdr, static_cast<int>(std::strlen(hdr)));
+
+    // Nút pill chuyển Theme [T] ở góc trên phải
+    {
+        HBRUSH pbr = CreateSolidBrush(c_pill_bg);
+        HPEN   ppn = CreatePen(PS_SOLID, 1, c_pill_rim);
+        HGDIOBJ ob = SelectObject(dc, pbr);
+        HGDIOBJ op = SelectObject(dc, ppn);
+        RoundRect(dc, w - 110, 9, w - 24, 31, 6, 6);
+        SelectObject(dc, ob);
+        SelectObject(dc, op);
+        DeleteObject(pbr);
+        DeleteObject(ppn);
+        SetTextColor(dc, c_pill_txt);
+        RECT pr{w - 110, 9, w - 24, 31};
+        DrawTextA(dc, lt ? "LIGHT [T]" : "DARK [T]", -1, &pr, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    }
 
     if (st.beep) {
         HBRUSH bbr = CreateSolidBrush(RGB(255, 185, 35));
-        HPEN   bpn = CreatePen(PS_SOLID, 1, RGB(255, 185, 35));
+        HPEN   bpn = CreatePen(PS_SOLID, 1, RGB(210, 140, 10));
         HGDIOBJ ob = SelectObject(dc, bbr);
         HGDIOBJ op = SelectObject(dc, bpn);
-        RoundRect(dc, w - 92, 9, w - 26, 31, 6, 6);
+        RoundRect(dc, w - 184, 9, w - 118, 31, 6, 6);
         SelectObject(dc, ob);
         SelectObject(dc, op);
         DeleteObject(bbr);
         DeleteObject(bpn);
         SetTextColor(dc, RGB(20, 20, 20));
-        TextOutA(dc, w - 81, 12, "BEEP!", 5);
+        RECT br{w - 184, 9, w - 118, 31};
+        DrawTextA(dc, "BEEP!", -1, &br, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     }
 
     // 3. Khung màn hình 8 LED 7 đoạn (giữa phía trên)
-    HBRUSH scr_br = CreateSolidBrush(RGB(10, 13, 18));
-    HPEN   scr_pn = CreatePen(PS_SOLID, 2, RGB(52, 62, 78));
+    HBRUSH scr_br = CreateSolidBrush(c_scr_fill);
+    HPEN   scr_pn = CreatePen(PS_SOLID, 2, c_scr_edge);
     HGDIOBJ ob = SelectObject(dc, scr_br);
     HGDIOBJ op = SelectObject(dc, scr_pn);
     RoundRect(dc, 24, 40, w - 24, 224, 10, 10);
@@ -537,8 +587,8 @@ static void render_watch(HDC dc, int w, int h, const FrameState& st) {
     DeleteObject(scr_br);
     DeleteObject(scr_pn);
 
-    const COLORREF lit_c = LED_LIT_COLS[st.color & 3];
-    const COLORREF dim_c = LED_DIM_COLS[st.color & 3];
+    const COLORREF lit_c = (lt ? LED_LIT_LIGHT : LED_LIT_DARK)[st.color & 3];
+    const COLORREF dim_c = (lt ? LED_DIM_LIGHT : LED_DIM_DARK)[st.color & 3];
     const bool chess = is_chess_display(st);
     SepStyle seps[8]{};
     const char* left_tag  = nullptr;
@@ -557,7 +607,7 @@ static void render_watch(HDC dc, int w, int h, const FrameState& st) {
                    st.segs[i], seps[i], lit_c, dim_c);
     }
     if (chess) {
-        HPEN sep = CreatePen(PS_SOLID, 2, RGB(58, 70, 88));
+        HPEN sep = CreatePen(PS_SOLID, 2, c_div_v);
         HGDIOBJ os = SelectObject(dc, sep);
         MoveToEx(dc, start_x + 4 * step_x - 10, 56, nullptr);
         LineTo(dc, start_x + 4 * step_x - 10, 206);
@@ -568,7 +618,7 @@ static void render_watch(HDC dc, int w, int h, const FrameState& st) {
                                    DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
                                    CLEARTYPE_QUALITY, FIXED_PITCH | FF_MODERN, "Consolas");
         HGDIOBJ ofu = SelectObject(dc, f_unit);
-        SetTextColor(dc, RGB(150, 175, 205));
+        SetTextColor(dc, c_tag_txt);
         if (left_tag) {
             RECT lr{40, 48, start_x + 4 * step_x - 18, 65};
             DrawTextA(dc, left_tag, -1, &lr, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
@@ -581,8 +631,8 @@ static void render_watch(HDC dc, int w, int h, const FrameState& st) {
         DeleteObject(f_unit);
     }
 
-    // 4. Đường phân cách ngang giữa màn LED và hàng nút bấm (theo phác thảo)
-    HPEN div_pn = CreatePen(PS_SOLID, 2, RGB(64, 74, 92));
+    // 4. Đường phân cách ngang giữa màn LED và hàng nút bấm
+    HPEN div_pn = CreatePen(PS_SOLID, 2, c_div_h);
     HGDIOBJ od = SelectObject(dc, div_pn);
     MoveToEx(dc, 24, 240, nullptr);
     LineTo(dc, w - 24, 240);
@@ -603,8 +653,8 @@ static void render_watch(HDC dc, int w, int h, const FrameState& st) {
         const auto& bt = BUTTONS[b];
 
         // Vòng viền ngoài nút tròn
-        COLORREF rim_c = down ? lit_c : RGB(90, 102, 124);
-        COLORREF face_c = down ? RGB(52, 62, 82) : RGB(36, 42, 54);
+        COLORREF rim_c  = down ? lit_c : c_btn_rim;
+        COLORREF face_c = down ? c_btn_dn : c_btn_up;
         HBRUSH fbr = CreateSolidBrush(face_c);
         HPEN   fpn = CreatePen(PS_SOLID, down ? 3 : 2, rim_c);
         HGDIOBJ ob2 = SelectObject(dc, fbr);
@@ -617,13 +667,13 @@ static void render_watch(HDC dc, int w, int h, const FrameState& st) {
 
         // Chữ cái M, A, B, C chính giữa nút tròn
         SelectObject(dc, f_btn);
-        SetTextColor(dc, down ? RGB(255, 255, 255) : RGB(225, 232, 244));
+        SetTextColor(dc, down ? c_key_dn : c_key_up);
         RECT tr{bt.cx - bt.r, bt.cy - bt.r + dy, bt.cx + bt.r, bt.cy + bt.r + dy};
         DrawTextA(dc, bt.key_label, -1, &tr, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
         // Nhãn chức năng nhỏ dưới mỗi nút tròn
         SelectObject(dc, f_sub);
-        SetTextColor(dc, RGB(140, 152, 174));
+        SetTextColor(dc, c_sub_txt);
         RECT sr{bt.cx - 56, bt.cy + bt.r + 5, bt.cx + 56, bt.cy + bt.r + 22};
         DrawTextA(dc, bt.sub_label, -1, &sr, DT_CENTER | DT_TOP | DT_SINGLELINE);
     }
@@ -691,6 +741,7 @@ static int             g_gap_left    = 0;
 static int             g_cur_mask    = 0;
 static int             g_mouse_mask  = 0;
 static bool            g_prev_beep   = false;
+static bool            g_light_theme = true;
 static double          g_speed       = 1.0;
 
 static void tick_simulation(HWND hwnd) {
@@ -740,7 +791,16 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (wp == TIMER_ID) tick_simulation(hwnd);
         return 0;
     case WM_LBUTTONDOWN: {
-        int b = hit_button(static_cast<short>(LOWORD(lp)), static_cast<short>(HIWORD(lp)));
+        int mx = static_cast<short>(LOWORD(lp));
+        int my = static_cast<short>(HIWORD(lp));
+        // Click trực tiếp nút pill góc trên phải để đổi Light <-> Dark
+        if (mx >= WIN_W - 110 && mx <= WIN_W - 24 && my >= 9 && my <= 31) {
+            g_light_theme = !g_light_theme;
+            g_state.light_theme = g_light_theme;
+            InvalidateRect(hwnd, nullptr, FALSE);
+            return 0;
+        }
+        int b = hit_button(mx, my);
         if (b >= 0) {
             g_mouse_mask |= (1 << b);
             g_state.btn_down = static_cast<uint8_t>(g_cur_mask | g_mouse_mask);
@@ -764,7 +824,11 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         else if (k == 'A') g_key_queue.push(1);
         else if (k == 'B') g_key_queue.push(2);
         else if (k == 'C') g_key_queue.push(3);
-        else if (k == '1' || k == '2' || k == '4') {
+        else if (k == 'T') {
+            g_light_theme = !g_light_theme;
+            g_state.light_theme = g_light_theme;
+            InvalidateRect(hwnd, nullptr, FALSE);
+        } else if (k == '1' || k == '2' || k == '4') {
             g_speed = static_cast<double>(k - '0');
             KillTimer(hwnd, TIMER_ID);
             SetTimer(hwnd, TIMER_ID, std::max(10, static_cast<int>(STEP_MS / g_speed)), nullptr);
@@ -840,10 +904,14 @@ static int run_selftest(const std::string& root, const std::string& report_path)
     press(3, 180);                                     // C x9 -> xem Lap 9 (D7 = 0x6F = '9')
     uint8_t lap9_d7 = st.segs[0] & 0x7F;
 
-    // Kiểm tra hàm vẽ GDI BMP trên RAM không lỗi
+    // Kiểm tra hàm vẽ GDI BMP trên RAM không lỗi (cả Light & Dark Theme)
     std::string tmp_bmp = root + "\\work\\exe_gdicheck.bmp";
     st.btn_down = 0x4;
-    bool bmp_ok = save_capture_bmp(tmp_bmp, st);
+    st.light_theme = true;
+    bool bmp_light_ok = save_capture_bmp(tmp_bmp, st);
+    st.light_theme = false;
+    bool bmp_dark_ok = save_capture_bmp(tmp_bmp, st);
+    bool bmp_ok = bmp_light_ok && bmp_dark_ok;
     DeleteFileA(tmp_bmp.c_str());
     g_rtl.close();
 
@@ -878,8 +946,9 @@ static int run_capture(const std::string& root, const std::string& out_bmp,
             g_rtl.step(m, ms, st);
         }
     }
-    st.btn_down = static_cast<uint8_t>(hold_mask & 0xF);
-    st.speed    = g_speed;
+    st.btn_down    = static_cast<uint8_t>(hold_mask & 0xF);
+    st.speed       = g_speed;
+    st.light_theme = g_light_theme;
     bool ok = save_capture_bmp(out_bmp, st);
     g_rtl.close();
     return ok ? 0 : 1;
@@ -890,20 +959,39 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE, LPSTR, int show_cmd) {
     int argc = __argc;
     char** argv = __argv;
 
+    std::string selftest_rep;
+    bool do_selftest = false;
+    std::string cap_out, cap_script;
+    int cap_hold = 0;
+    bool do_capture = false;
+
     for (int i = 1; i < argc; ++i) {
-        if (std::strcmp(argv[i], "--selftest") == 0) {
-            std::string rep = (i + 1 < argc) ? argv[i + 1] : "";
-            return run_selftest(root, rep);
-        }
-        if (std::strcmp(argv[i], "--capture") == 0 && i + 2 < argc) {
-            int hold = (i + 3 < argc) ? std::atoi(argv[i + 3]) : 0;
-            return run_capture(root, argv[i + 1], argv[i + 2], hold);
-        }
-        if (std::strcmp(argv[i], "--speed") == 0 && i + 1 < argc) {
+        if (std::strcmp(argv[i], "--dark") == 0) {
+            g_light_theme = false;
+        } else if (std::strcmp(argv[i], "--light") == 0) {
+            g_light_theme = true;
+        } else if (std::strcmp(argv[i], "--speed") == 0 && i + 1 < argc) {
             g_speed = std::max(0.25, std::atof(argv[i + 1]));
             ++i;
+        } else if (std::strcmp(argv[i], "--selftest") == 0) {
+            do_selftest = true;
+            if (i + 1 < argc && argv[i + 1][0] != '-') {
+                selftest_rep = argv[i + 1];
+                ++i;
+            }
+        } else if (std::strcmp(argv[i], "--capture") == 0 && i + 2 < argc) {
+            do_capture = true;
+            cap_out    = argv[i + 1];
+            cap_script = argv[i + 2];
+            i += 2;
+            if (i + 1 < argc && argv[i + 1][0] != '-') {
+                cap_hold = std::atoi(argv[i + 1]);
+                ++i;
+            }
         }
     }
+    if (do_selftest) return run_selftest(root, selftest_rep);
+    if (do_capture)  return run_capture(root, cap_out, cap_script, cap_hold);
 
     std::string err;
     if (!g_rtl.start(root, err)) {
@@ -929,7 +1017,8 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE, LPSTR, int show_cmd) {
                               rc.right - rc.left, rc.bottom - rc.top,
                               nullptr, nullptr, hi, nullptr);
 
-    g_state.speed = g_speed;
+    g_state.speed       = g_speed;
+    g_state.light_theme = g_light_theme;
     SetTimer(hwnd, TIMER_ID, std::max(10, static_cast<int>(STEP_MS / g_speed)), nullptr);
     ShowWindow(hwnd, show_cmd);
     UpdateWindow(hwnd);
